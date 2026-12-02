@@ -38,28 +38,64 @@ async function ensureMediaTypeColumn(conn) {
   }
 }
 
-async function seedStarterCategories(conn, { onlyIfEmpty = true } = {}) {
-  if (onlyIfEmpty) {
-    const [[{ count }]] = await conn.query('SELECT COUNT(*) AS count FROM categories');
-    if (count > 0) {
-      return {};
+async function withTransaction(connOrPool, fn) {
+  const isPool = typeof connOrPool.getConnection === 'function';
+  const conn = isPool ? await connOrPool.getConnection() : connOrPool;
+  await conn.beginTransaction();
+  try {
+    const result = await fn(conn);
+    await conn.commit();
+    return result;
+  } catch (err) {
+    try {
+      await conn.rollback();
+    } catch {
+      // Ignore rollback failures on broken connections
+    }
+    throw err;
+  } finally {
+    if (isPool) {
+      conn.release();
     }
   }
+}
 
-  const categoryMap = {};
-  for (const cat of STARTER_CATEGORIES) {
-    await conn.query(
-      `INSERT INTO categories (name, slug, icon, color)
-       VALUES (?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE name = VALUES(name), icon = VALUES(icon), color = VALUES(color)`,
-      [cat.name, cat.slug, cat.icon, cat.color]
-    );
-    const [[row]] = await conn.query('SELECT id FROM categories WHERE slug = ?', [cat.slug]);
-    if (row) {
-      categoryMap[cat.slug] = row.id;
+async function seedStarterCategories(connOrPool, { onlyIfEmpty = true } = {}) {
+  return withTransaction(connOrPool, async (txConn) => {
+    if (onlyIfEmpty) {
+      const [[{ count }]] = await txConn.query(
+        'SELECT COUNT(*) AS count FROM categories FOR UPDATE'
+      );
+      if (count > 0) {
+        return {};
+      }
     }
-  }
-  return categoryMap;
+
+    const values = STARTER_CATEGORIES.map((cat) => [
+      cat.name,
+      cat.slug,
+      cat.icon,
+      cat.color
+    ]);
+    await txConn.query(
+      `INSERT INTO categories (name, slug, icon, color)
+       VALUES ?
+       ON DUPLICATE KEY UPDATE name = VALUES(name), icon = VALUES(icon), color = VALUES(color)`,
+      [values]
+    );
+
+    const slugs = STARTER_CATEGORIES.map((cat) => cat.slug);
+    const [rows] = await txConn.query(
+      'SELECT id, slug FROM categories WHERE slug IN (?)',
+      [slugs]
+    );
+
+    const categoryMap = {};
+    for (const row of rows) {
+      categoryMap[row.slug] = row.id;
+    }
+    return categoryMap;
+  });
 }
 
 async function bootstrapDatabase(conn = defaultPool) {
