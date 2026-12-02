@@ -85,13 +85,13 @@ cp .env.example .env
 
 ### 3. Initialize & Seed Database
 
-Make sure MySQL is running, then run the seeder:
+Make sure MySQL is running (on cPanel, create the database and user first in **MySQL Databases** and put the database name in `.env`), then run:
 
 ```bash
 npm run seed
 ```
 
-> **Note for standalone `server/` repository:** `utils/seed.js` reads `../database/schema.sql` relative to the project root (`../../database/schema.sql`). If pushing `server/` to its own repository without the parent `database/` folder, copy `schema.sql` into `server/` and update `schemaPath` in `utils/seed.js` (or import `schema.sql` into MySQL manually before starting).
+This applies `database/schema.sql` and seeds the default admin user, categories, sample products, and promo codes without overwriting existing records.
 
 ### 4. Run the Server
 

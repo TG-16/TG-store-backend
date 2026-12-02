@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+process.env.SKIP_SERVER_LISTEN = '1';
 const http = require('http');
 const app = require('../app');
 const pool = require('../config/db');

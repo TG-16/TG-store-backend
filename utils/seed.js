@@ -5,22 +5,43 @@ const bcrypt = require('bcryptjs');
 const mysql = require('mysql2/promise');
 
 async function seed() {
-  const schemaPath = path.join(__dirname, '..', '..', 'database', 'schema.sql');
-  const schemaSql = fs.readFileSync(schemaPath, 'utf8');
+  const localSchemaPath = path.join(__dirname, '..', 'database', 'schema.sql');
+  const rootSchemaPath = path.join(__dirname, '..', '..', 'database', 'schema.sql');
+  const schemaPath = fs.existsSync(localSchemaPath) ? localSchemaPath : rootSchemaPath;
+  const schemaSql = fs.readFileSync(schemaPath, 'utf8')
+    .replace(/^\s*CREATE\s+DATABASE\b[^;]*;/gim, '')
+    .replace(/^\s*USE\s+[^;]*;/gim, '');
 
-  const conn = await mysql.createConnection({
+  const dbName = process.env.DB_NAME || 'papercraft';
+  const baseConfig = {
     host: process.env.DB_HOST || 'localhost',
     port: Number(process.env.DB_PORT || 3306),
     user: process.env.DB_USER || 'root',
     password: process.env.DB_PASSWORD || '',
     multipleStatements: true
-  });
+  };
+
+  let conn;
+  try {
+    // On local MySQL, auto-create the database if user has privileges
+    conn = await mysql.createConnection(baseConfig);
+    try {
+      await conn.query(
+        `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
+      );
+      await conn.query(`USE \`${dbName}\``);
+    } catch {
+      await conn.end();
+      conn = await mysql.createConnection({ ...baseConfig, database: dbName });
+    }
+  } catch {
+    // On cPanel shared MySQL, user must connect directly to the pre-created database
+    conn = await mysql.createConnection({ ...baseConfig, database: dbName });
+  }
 
   try {
     console.log('Applying database schema...');
     await conn.query(schemaSql);
-    const dbName = process.env.DB_NAME || 'papercraft';
-    await conn.query(`USE \`${dbName}\``);
 
     // Ensure media_type column exists for databases created before video support
     const [mediaCol] = await conn.query(

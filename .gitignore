@@ -47,3 +47,7 @@ pids/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+
+# Manual deployments
+deployments

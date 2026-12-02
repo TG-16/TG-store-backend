@@ -13,16 +13,19 @@ const app = express();
 
 const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
   .split(',')
-  .map((s) => s.trim())
+  .map((s) => s.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
 app.use(
   cors({
     origin: (origin, cb) => {
-      if (!origin || allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
+      const normalizedOrigin = origin ? origin.replace(/\/+$/, '') : '';
+      if (!origin || allowedOrigins.includes(normalizedOrigin) || allowedOrigins.includes('*')) {
         return cb(null, true);
       }
-      return cb(new Error('Not allowed by CORS'));
+      const err = new Error('Not allowed by CORS');
+      err.status = 403;
+      return cb(err);
     },
     credentials: true
   })
@@ -49,10 +52,10 @@ app.use((_req, res) => {
 
 app.use(errorHandler);
 
-const PORT = Number(process.env.PORT || 5000);
-if (require.main === module) {
-  app.listen(PORT,"0.0.0.0", () => {
-    console.log(`TGstore API server listening on http://localhost:${PORT}`);
+const PORT = process.env.PORT || 5000;
+if (process.env.SKIP_SERVER_LISTEN !== '1') {
+  app.listen(PORT, () => {
+    console.log(`TGstore API server listening on port ${PORT}`);
   });
 }
 
