@@ -43,7 +43,8 @@ server/
 ├── utils/
 │   ├── dataHelpers.js
 │   ├── promoHelper.js
-│   ├── seed.js             # Idempotent schema + sample data seeder
+│   ├── bootstrap.js        # Auto-ensures tables, columns & starter categories on startup
+│   ├── seed.js             # Local dev schema + sample data seeder
 │   ├── smokeTest.js        # End-to-end API & DB verification script
 │   └── validators.js
 ├── .env.example
@@ -80,18 +81,24 @@ cp .env.example .env
 | `JWT_SECRET` | Secret key for signing JWT tokens (use a strong random string in production) | `change_this...` |
 | `JWT_EXPIRES_IN` | Token expiration duration | `7d` |
 | `CLIENT_ORIGIN` | Allowed CORS origins (comma-separated) | `http://localhost:5173` |
-| `ADMIN_DEFAULT_PHONE` | Phone number for initial seeded admin user | `+251911000000` |
-| `ADMIN_DEFAULT_PASSWORD` | Password for initial seeded admin user | `Admin@PaperCraft2026` |
+| `ADMIN_SETUP_KEY` | Secret one-time key required at `/admin/setup` to create the first admin when none exist | `my_strong_setup_key_2026` |
+| `ADMIN_DEFAULT_PHONE` | Local dev only (`npm run seed`): sample admin phone | `+251911000000` |
+| `ADMIN_DEFAULT_PASSWORD` | Local dev only (`npm run seed`): sample admin password | `Admin@PaperCraft2026` |
 
-### 3. Initialize & Seed Database
+### 3. Production Initialization & Admin Setup
 
-Make sure MySQL is running (on cPanel, create the database and user first in **MySQL Databases** and put the database name in `.env`), then run:
+On startup, the server automatically runs `utils/bootstrap.js` to ensure all tables exist, adds the `media_type` column if upgrading an older schema, and populates the **6 starter categories** if `categories` is empty (without inserting fake demo products, orders, or hardcoded admin accounts).
+
+To create your first **production Administrator** safely:
+1. Set `ADMIN_SETUP_KEY` in your backend `.env` / cPanel environment variables and restart the server.
+2. Open `/admin/setup` in your browser (also linked automatically from `/admin/login` whenever 0 admins exist).
+3. Enter your `ADMIN_SETUP_KEY`, full name, dedicated admin phone number, and strong password (min 8 chars). Once created, `/admin/setup` locks permanently.
+
+For **local development sample data** (fake products, demo student, promo codes, and sample orders), run:
 
 ```bash
 npm run seed
 ```
-
-This applies `database/schema.sql` and seeds the default admin user, categories, sample products, and promo codes without overwriting existing records.
 
 ### 4. Run the Server
 
@@ -122,6 +129,8 @@ node utils/smokeTest.js
 | `POST` | `/api/auth/register` | Public | Student registration (`full_name`, `phone_number`, `password`, optional `dorm_block_room`) |
 | `POST` | `/api/auth/login` | Public | Customer login |
 | `POST` | `/api/auth/admin/login` | Public | Admin-only login (rejects non-admin accounts) |
+| `GET` | `/api/auth/admin/setup-status` | Public | Reports whether initial admin setup is still needed (`needsSetup`) |
+| `POST` | `/api/auth/admin/setup` | Setup Key | One-time first admin creation (permanently disabled once an admin exists) |
 | `POST` | `/api/auth/logout` | Public | Logout confirmation |
 | `GET` | `/api/auth/me` | Auth | Current authenticated user |
 
@@ -172,7 +181,7 @@ node utils/smokeTest.js
 
 ## Production Deployment Notes (Your Server)
 
-1. Run Node.js via a process manager (such as `pm2`) behind **Nginx** with SSL/HTTPS enabled.
-2. Set `CLIENT_ORIGIN` in `.env` to your deployed Vercel frontend URL (e.g. `https://tgstore.vercel.app`).
-3. Ensure `uploads/products/` is preserved across deployments (it is gitignored so runtime media uploads remain on the server).
-4. Change `JWT_SECRET` and the default admin password immediately in production.
+1. Run Node.js via your host's app manager (e.g. cPanel Node.js App) or `pm2` behind HTTPS.
+2. Set `CLIENT_ORIGIN` in `.env` to your deployed Vercel frontend URL (e.g. `https://tg-store-v1.vercel.app`) — no trailing slash needed.
+3. Ensure `ADMIN_SETUP_KEY` and a strong random `JWT_SECRET` are configured, then complete first-time admin registration at `/admin/setup`.
+4. Ensure `uploads/products/` is preserved across deployments (it is gitignored so runtime media uploads remain on the server).

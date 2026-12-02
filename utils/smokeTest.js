@@ -112,7 +112,18 @@ async function runSmokeTest() {
     const myOrders = await reqJson('GET', '/orders/my', null, custToken);
     assert(myOrders.status === 200 && myOrders.data.orders.length === 1, 'Order history lists new order');
 
-    // 6. Admin Login & Operations
+    // 6. Admin Setup Guard & Login & Operations
+    const setupStatus = await reqJson('GET', '/auth/admin/setup-status');
+    assert(setupStatus.status === 200 && setupStatus.data.needsSetup === false, 'Admin setup status reports locked when admin exists');
+
+    const lockedSetup = await reqJson('POST', '/auth/admin/setup', {
+      setup_key: process.env.ADMIN_SETUP_KEY || 'wrong',
+      full_name: 'Blocked Admin',
+      phone_number: '+251911999888',
+      password: 'Password123'
+    });
+    assert(lockedSetup.status === 403, 'Admin setup blocked when admin already exists');
+
     const adminLogin = await reqJson('POST', '/auth/admin/login', {
       phone_number: process.env.ADMIN_DEFAULT_PHONE || '+251911000000',
       password: process.env.ADMIN_DEFAULT_PASSWORD || 'Admin@PaperCraft2026'

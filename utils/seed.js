@@ -1,24 +1,16 @@
-const fs = require('fs');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const bcrypt = require('bcryptjs');
 const mysql = require('mysql2/promise');
+const { bootstrapDatabase, seedStarterCategories } = require('./bootstrap');
 
 async function seed() {
-  const localSchemaPath = path.join(__dirname, '..', 'database', 'schema.sql');
-  const rootSchemaPath = path.join(__dirname, '..', '..', 'database', 'schema.sql');
-  const schemaPath = fs.existsSync(localSchemaPath) ? localSchemaPath : rootSchemaPath;
-  const schemaSql = fs.readFileSync(schemaPath, 'utf8')
-    .replace(/^\s*CREATE\s+DATABASE\b[^;]*;/gim, '')
-    .replace(/^\s*USE\s+[^;]*;/gim, '');
-
   const dbName = process.env.DB_NAME || 'papercraft';
   const baseConfig = {
     host: process.env.DB_HOST || 'localhost',
     port: Number(process.env.DB_PORT || 3306),
     user: process.env.DB_USER || 'root',
-    password: process.env.DB_PASSWORD || '',
-    multipleStatements: true
+    password: process.env.DB_PASSWORD || ''
   };
 
   let conn;
@@ -40,21 +32,8 @@ async function seed() {
   }
 
   try {
-    console.log('Applying database schema...');
-    await conn.query(schemaSql);
-
-    // Ensure media_type column exists for databases created before video support
-    const [mediaCol] = await conn.query(
-      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
-       WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'product_images' AND COLUMN_NAME = 'media_type'`,
-      [dbName]
-    );
-    if (!mediaCol.length) {
-      await conn.query(
-        "ALTER TABLE product_images ADD COLUMN media_type ENUM('image', 'video') NOT NULL DEFAULT 'image' AFTER image_url"
-      );
-      console.log('Added media_type column to product_images.');
-    }
+    console.log('Applying database schema and starter categories...');
+    await bootstrapDatabase(conn);
 
     // 1. Seed Admin User
     const adminPhone = process.env.ADMIN_DEFAULT_PHONE || '+251911000000';
@@ -93,27 +72,8 @@ async function seed() {
       studentId = existingStudents[0].id;
     }
 
-    // 3. Seed Categories
-    const categories = [
-      { name: 'Paper Flowers', slug: 'flowers', icon: 'local_florist', color: '#99453a' },
-      { name: 'Paper Planes', slug: 'planes', icon: 'flight', color: '#526259' },
-      { name: "Valentine's Sets", slug: 'valentines', icon: 'favorite', color: '#d9776a' },
-      { name: 'Birthday Cards', slug: 'cards', icon: 'cake', color: '#675d4e' },
-      { name: 'Seasonal Crafts', slug: 'seasonal', icon: 'park', color: '#526259' },
-      { name: 'Custom Orders', slug: 'custom', icon: 'auto_fix_high', color: '#99453a' }
-    ];
-
-    const categoryMap = {};
-    for (const cat of categories) {
-      await conn.query(
-        `INSERT INTO categories (name, slug, icon, color)
-         VALUES (?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE name = VALUES(name), icon = VALUES(icon), color = VALUES(color)`,
-        [cat.name, cat.slug, cat.icon, cat.color]
-      );
-      const [[row]] = await conn.query('SELECT id FROM categories WHERE slug = ?', [cat.slug]);
-      categoryMap[cat.slug] = row.id;
-    }
+    // 3. Ensure all starter categories exist and collect IDs
+    const categoryMap = await seedStarterCategories(conn, { onlyIfEmpty: false });
     console.log('Seeded categories.');
 
     // 4. Seed Products (only if table is empty)

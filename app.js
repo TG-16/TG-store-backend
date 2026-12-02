@@ -8,6 +8,7 @@ const productRoutes = require('./routes/product.routes');
 const orderRoutes = require('./routes/order.routes');
 const adminRoutes = require('./routes/admin.routes');
 const errorHandler = require('./middlewares/error.middleware');
+const { ensureBootstrapped } = require('./utils/bootstrap');
 
 const app = express();
 
@@ -41,6 +42,15 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'tgstore-api' });
 });
 
+app.use('/api', async (_req, _res, next) => {
+  try {
+    await ensureBootstrapped();
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.use('/api/auth', authRoutes);
 app.use('/api', productRoutes);
 app.use('/api', orderRoutes);
@@ -54,6 +64,10 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
 if (process.env.SKIP_SERVER_LISTEN !== '1') {
+  ensureBootstrapped()
+    .then(() => console.log('Database tables and starter categories verified.'))
+    .catch((err) => console.error('Initial database bootstrap warning:', err.message));
+
   app.listen(PORT, () => {
     console.log(`TGstore API server listening on port ${PORT}`);
   });
