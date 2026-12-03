@@ -1,7 +1,16 @@
 const pool = require('../config/db');
-const { evaluatePromoCode } = require('../utils/promoHelper');
+const { evaluatePromoCode, getEligiblePromos } = require('../utils/promoHelper');
 const { attachItemsToOrders } = require('../utils/dataHelpers');
 const { fetchUserCart } = require('./cart.controller');
+
+async function getAvailablePromos(req, res, next) {
+  try {
+    const data = await getEligiblePromos(pool, req.user.id);
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+}
 
 async function validatePromo(req, res, next) {
   try {
@@ -15,7 +24,7 @@ async function validatePromo(req, res, next) {
       return res.status(400).json({ error: 'Add items to your cart before applying a promo code.' });
     }
 
-    const result = await evaluatePromoCode(pool, code, subtotal);
+    const result = await evaluatePromoCode(pool, code, subtotal, req.user.id);
     if (!result.valid) {
       return res.status(400).json({ error: result.error });
     }
@@ -26,7 +35,11 @@ async function validatePromo(req, res, next) {
         id: result.promo.id,
         code: result.promo.code,
         discount_type: result.promo.discount_type,
-        discount_value: Number(result.promo.discount_value)
+        discount_value: result.promo.discount_value,
+        max_discount_amount: result.promo.max_discount_amount,
+        min_order_amount: result.promo.min_order_amount,
+        max_uses_per_user: result.promo.max_uses_per_user,
+        first_order_only: result.promo.first_order_only
       },
       subtotal,
       discount_amount: result.discountAmount,
@@ -96,7 +109,7 @@ async function createOrder(req, res, next) {
     let discountAmount = 0;
 
     if (promoCodeInput) {
-      const promoCheck = await evaluatePromoCode(conn, promoCodeInput, subtotal);
+      const promoCheck = await evaluatePromoCode(conn, promoCodeInput, subtotal, req.user.id, { lock: true });
       if (!promoCheck.valid) {
         await conn.rollback();
         return res.status(400).json({ error: promoCheck.error });
@@ -112,7 +125,7 @@ async function createOrder(req, res, next) {
     }
 
     const total = Number(Math.max(0, subtotal - discountAmount).toFixed(2));
-    const tempCode = `TEMP-${Date.now()}-${req.user.id}`;
+    const tempCode = `T-${Date.now().toString(36)}-${Number(req.user.id).toString(36)}-${Math.floor(Math.random() * 1296).toString(36)}`.slice(0, 20);
 
     const [orderResult] = await conn.query(
       `INSERT INTO orders
@@ -216,6 +229,7 @@ async function getMyOrderById(req, res, next) {
 }
 
 module.exports = {
+  getAvailablePromos,
   validatePromo,
   createOrder,
   getMyOrders,

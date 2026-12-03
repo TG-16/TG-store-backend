@@ -28,7 +28,15 @@ async function runSmokeTest() {
     if (!cond) throw new Error(`Assertion failed: ${msg}`);
   };
 
-  const created = { userId: null, orderId: null, productId: null, promoId: null, catId: null };
+  const created = {
+    userId: null,
+    orderId: null,
+    extraOrderIds: [],
+    productId: null,
+    promoId: null,
+    extraPromoIds: [],
+    catId: null
+  };
 
   try {
     // 1. Health + Public Catalog
@@ -184,21 +192,114 @@ async function runSmokeTest() {
     const newPromo = await reqJson(
       'POST',
       '/admin/promos',
-      { code: `TEST${Date.now().toString().slice(-4)}`, discount_type: 'fixed', discount_value: 10 },
+      {
+        code: `WELCOME${Date.now().toString().slice(-4)}`,
+        discount_type: 'percentage',
+        discount_value: 50,
+        max_discount_amount: 10,
+        first_order_only: true
+      },
       adminToken
     );
-    assert(newPromo.status === 201, 'Admin promo create OK');
+    assert(
+      newPromo.status === 201 &&
+      newPromo.data.promo.first_order_only === true &&
+      newPromo.data.promo.max_discount_amount === 10,
+      'Admin first-order promo with max discount cap create OK'
+    );
     created.promoId = newPromo.data.promo.id;
+
+    // Customer's only prior order was cancelled, so they are still eligible for first-order promo
+    const eligibleBefore = await reqJson('GET', '/promo/eligible', null, custToken);
+    assert(
+      eligibleBefore.status === 200 &&
+      eligibleBefore.data.isFirstOrderEligible === true &&
+      eligibleBefore.data.promos.some((p) => p.id === created.promoId),
+      'Cancelled order does not disqualify first-order promo eligibility'
+    );
+
+    // 50% off 100 ETB should cap at 10 ETB
+    const cappedVal = await reqJson(
+      'POST',
+      '/promo/validate',
+      { code: newPromo.data.promo.code, subtotal: 100 },
+      custToken
+    );
+    assert(
+      cappedVal.status === 200 && cappedVal.data.discount_amount === 10,
+      'Max discount cap applied accurately on 50% promo'
+    );
+
+    // Per-user usage limit (2 uses per customer)
+    const perUserPromo = await reqJson(
+      'POST',
+      '/admin/promos',
+      {
+        code: `TWICE${Date.now().toString().slice(-4)}`,
+        discount_type: 'fixed',
+        discount_value: 5,
+        max_uses_per_user: 2
+      },
+      adminToken
+    );
+    assert(perUserPromo.status === 201 && perUserPromo.data.promo.max_uses_per_user === 2, 'Admin per-user promo create OK');
+    created.extraPromoIds.push(perUserPromo.data.promo.id);
+
+    // Claim #1 on per-user promo (also consumes customer's first active order)
+    await reqJson('POST', '/cart', { product_id: firstProd.id, quantity: 1 }, custToken);
+    const ord2 = await reqJson(
+      'POST',
+      '/orders',
+      { delivery_address: 'Block 9, Room 101', promo_code: perUserPromo.data.promo.code },
+      custToken
+    );
+    assert(ord2.status === 201, '1st use of 2-per-user promo succeeded');
+    created.extraOrderIds.push(ord2.data.order.id);
+    await reqJson('PUT', `/admin/orders/${ord2.data.order.id}/status`, { status: 'cancelled' }, adminToken);
+    await reqJson('PUT', `/admin/orders/${ord2.data.order.id}/status`, { status: 'confirmed' }, adminToken);
+
+    // After having an active non-cancelled order, first-order promo is rejected
+    const eligibleAfter = await reqJson('GET', '/promo/eligible', null, custToken);
+    assert(eligibleAfter.status === 200 && eligibleAfter.data.isFirstOrderEligible === false, 'First-order eligibility cleared after active order');
+    const blockedWelcome = await reqJson(
+      'POST',
+      '/promo/validate',
+      { code: newPromo.data.promo.code, subtotal: 100 },
+      custToken
+    );
+    assert(blockedWelcome.status === 400, 'First-order promo rejected after customer places an order');
+
+    // Claim #2 on per-user promo succeeds
+    await reqJson('POST', '/cart', { product_id: firstProd.id, quantity: 1 }, custToken);
+    const ord3 = await reqJson(
+      'POST',
+      '/orders',
+      { delivery_address: 'Block 9, Room 101', promo_code: perUserPromo.data.promo.code },
+      custToken
+    );
+    assert(ord3.status === 201, '2nd use of 2-per-user promo succeeded');
+    created.extraOrderIds.push(ord3.data.order.id);
+
+    // Claim #3 is blocked by per-user limit
+    const blockedTwice = await reqJson(
+      'POST',
+      '/promo/validate',
+      { code: perUserPromo.data.promo.code, subtotal: 100 },
+      custToken
+    );
+    assert(blockedTwice.status === 400, '3rd use blocked by max_uses_per_user=2 limit');
 
     const customers = await reqJson('GET', '/admin/customers', null, adminToken);
     assert(customers.status === 200 && customers.data.customers.length >= 1, 'Admin customers list OK');
 
     console.log('ALL API & DATABASE SMOKE TESTS PASSED!');
   } finally {
-    // Cleanup test records and restore FRESHERS10 used_count
+    // Cleanup test records (cancelling created.orderId already restored FRESHERS10 used_count)
     try {
+      for (const oid of created.extraOrderIds) {
+        await pool.query('DELETE FROM orders WHERE id = ?', [oid]);
+      }
       if (created.orderId) {
-        await pool.query('UPDATE promo_codes SET used_count = GREATEST(0, used_count - 1) WHERE code = "FRESHERS10"');
         await pool.query('DELETE FROM orders WHERE id = ?', [created.orderId]);
       }
       if (created.userId) await pool.query('DELETE FROM users WHERE id = ?', [created.userId]);
@@ -211,6 +312,9 @@ async function runSmokeTest() {
       }
       if (created.productId) await pool.query('DELETE FROM products WHERE id = ?', [created.productId]);
       if (created.promoId) await pool.query('DELETE FROM promo_codes WHERE id = ?', [created.promoId]);
+      for (const pid of created.extraPromoIds) {
+        await pool.query('DELETE FROM promo_codes WHERE id = ?', [pid]);
+      }
       if (created.catId) await pool.query('DELETE FROM categories WHERE id = ?', [created.catId]);
     } catch (cleanErr) {
       console.error('Cleanup error:', cleanErr);

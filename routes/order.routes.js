@@ -15,6 +15,7 @@ router.delete('/cart/:itemId', cartController.removeCartItem);
 router.delete('/cart', cartController.clearCart);
 
 // Order & promo routes
+router.get('/promo/eligible', orderController.getAvailablePromos);
 router.post('/promo/validate', orderController.validatePromo);
 router.post('/orders', orderController.createOrder);
 router.get('/orders/my', orderController.getMyOrders);

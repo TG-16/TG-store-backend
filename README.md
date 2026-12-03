@@ -149,7 +149,8 @@ node utils/smokeTest.js
 | `PUT` | `/api/cart/:itemId` | Update cart item quantity or custom message |
 | `DELETE` | `/api/cart/:itemId` | Remove single item from cart |
 | `DELETE` | `/api/cart` | Clear entire cart |
-| `POST` | `/api/promo/validate` | Validate promo code against cart subtotal |
+| `GET` | `/api/promo/eligible` | List active first-order promos eligible for the signed-in user |
+| `POST` | `/api/promo/validate` | Validate promo code (checks first-order rule, per-user cap, global uses, expiry, min order, max discount cap) |
 | `POST` | `/api/orders` | Place Cash-on-Delivery order (transactional stock & promo update) |
 | `GET` | `/api/orders/my` | List logged-in customer's orders |
 | `GET` | `/api/orders/my/:id` | Get single order details |
@@ -171,8 +172,8 @@ node utils/smokeTest.js
 | `PUT` | `/api/admin/products/:id/images/:imageId/primary` | Set primary product photo |
 | `GET` | `/api/admin/orders` | List all orders (filter by `status`, `date`, `search`) |
 | `GET` | `/api/admin/orders/:id` | Get full order detail |
-| `PUT` | `/api/admin/orders/:id/status` | Update status (auto-restores stock if cancelled) and `admin_note` |
-| `GET` / `POST` / `PUT` / `DELETE` | `/api/admin/promos` | Promo code CRUD |
+| `PUT` | `/api/admin/orders/:id/status` | Update status (auto-restores stock & promo usage if cancelled) and `admin_note` |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/admin/promos` | Promo code CRUD (supports `first_order_only`, `max_uses_per_user`, `max_discount_amount`) |
 | `GET` | `/api/admin/customers`, `/api/admin/customers/:id` | List students and view order history |
 | `PUT` | `/api/admin/customers/:id/status` | Enable/disable customer account |
 | `GET` / `POST` / `PUT` / `DELETE` | `/api/admin/categories` | Category CRUD |

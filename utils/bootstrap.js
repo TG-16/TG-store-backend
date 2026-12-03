@@ -26,15 +26,39 @@ function getSchemaStatements() {
     .filter(Boolean);
 }
 
-async function ensureMediaTypeColumn(conn) {
-  const [cols] = await conn.query(
-    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_images' AND COLUMN_NAME = 'media_type'`
-  );
-  if (!cols.length) {
-    await conn.query(
-      "ALTER TABLE product_images ADD COLUMN media_type ENUM('image', 'video') NOT NULL DEFAULT 'image' AFTER image_url"
+const COLUMN_MIGRATIONS = [
+  {
+    table: 'product_images',
+    column: 'media_type',
+    alterSql: "ALTER TABLE product_images ADD COLUMN media_type ENUM('image', 'video') NOT NULL DEFAULT 'image' AFTER image_url"
+  },
+  {
+    table: 'promo_codes',
+    column: 'max_discount_amount',
+    alterSql: 'ALTER TABLE promo_codes ADD COLUMN max_discount_amount DECIMAL(10, 2) NULL AFTER discount_value'
+  },
+  {
+    table: 'promo_codes',
+    column: 'max_uses_per_user',
+    alterSql: 'ALTER TABLE promo_codes ADD COLUMN max_uses_per_user INT NULL AFTER max_uses'
+  },
+  {
+    table: 'promo_codes',
+    column: 'first_order_only',
+    alterSql: 'ALTER TABLE promo_codes ADD COLUMN first_order_only TINYINT(1) NOT NULL DEFAULT 0 AFTER max_uses_per_user'
+  }
+];
+
+async function ensureSchemaColumns(conn) {
+  for (const { table, column, alterSql } of COLUMN_MIGRATIONS) {
+    const [cols] = await conn.query(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+      [table, column]
     );
+    if (!cols.length) {
+      await conn.query(alterSql);
+    }
   }
 }
 
@@ -103,7 +127,7 @@ async function bootstrapDatabase(conn = defaultPool) {
   for (const stmt of statements) {
     await conn.query(stmt);
   }
-  await ensureMediaTypeColumn(conn);
+  await ensureSchemaColumns(conn);
   await seedStarterCategories(conn, { onlyIfEmpty: true });
 }
 
@@ -128,7 +152,7 @@ async function ensureBootstrapped() {
 module.exports = {
   STARTER_CATEGORIES,
   bootstrapDatabase,
-  ensureMediaTypeColumn,
+  ensureSchemaColumns,
   seedStarterCategories,
   ensureBootstrapped
 };

@@ -82,7 +82,7 @@ async function updateOrderStatus(req, res, next) {
     const targetStatus = nextStatus || existing.status;
     const targetNote = adminNote !== undefined ? String(adminNote).trim() || null : existing.admin_note;
 
-    // Restore stock if cancelling a previously active order
+    // Restore stock & promo usage if cancelling a previously active order
     if (existing.status !== 'cancelled' && targetStatus === 'cancelled') {
       const [items] = await conn.query(
         'SELECT product_id, quantity FROM order_items WHERE order_id = ?',
@@ -96,9 +96,15 @@ async function updateOrderStatus(req, res, next) {
           );
         }
       }
+      if (existing.promo_code_id) {
+        await conn.query(
+          'UPDATE promo_codes SET used_count = GREATEST(0, used_count - 1) WHERE id = ?',
+          [existing.promo_code_id]
+        );
+      }
     }
 
-    // Re-deduct stock if re-activating a cancelled order
+    // Re-deduct stock & promo usage if re-activating a cancelled order
     if (existing.status === 'cancelled' && targetStatus !== 'cancelled') {
       const [items] = await conn.query(
         'SELECT product_id, quantity FROM order_items WHERE order_id = ?',
@@ -111,6 +117,12 @@ async function updateOrderStatus(req, res, next) {
             [item.quantity, item.product_id]
           );
         }
+      }
+      if (existing.promo_code_id) {
+        await conn.query(
+          'UPDATE promo_codes SET used_count = used_count + 1 WHERE id = ?',
+          [existing.promo_code_id]
+        );
       }
     }
 
